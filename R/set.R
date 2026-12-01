@@ -325,7 +325,7 @@ extract_data_package_metadata <- function(reference_id,
 
   request_body <- list(fileId = resource_id)
 
-  new_ref <- .datastore_request(is_secure = nps_internal,
+  extraction <- .datastore_request(is_secure = nps_internal,
                                 is_dev = dev,
                                 verbose = verbose) |>
     httr2::req_url_path_append("Reference", reference_id, "MetadataExtraction") |>
@@ -334,9 +334,99 @@ extract_data_package_metadata <- function(reference_id,
     httr2::req_perform()
 
 
-  new_ref <- httr2::resp_body_json(new_ref)
+  extraction_result <- httr2::resp_body_json(extraction)
+  if (extraction_result != 200) {
+    cli::cli_warn(("!" = paste0("Metadata extraction failed. Please check ",
+                                "that you have permissions to access to the ",
+                                "DataStore reference, are connected to the ",
+                                "VPN or on an NPS network, that you have ",
+                                "uploaded the correct file types and that ",
+                                "your metadata is EML schema-valid.")))
+    return(invisible(NULL))
+  } else {
 
+  }
+  extraction_state <- "running"
+  while (extraction_state == "running") {
+    extraction_progress <- .datastore_request(is_secure = nps_internal,
+                                              is_dev = dev,
+                                              verbose = verbose) |>
+      httr2::req_url_path_append("Reference",
+                                 reference_id,
+                                 "MetadataExtraction") |>
+      httr2::req_perform()
+
+    extraction_progress <- httr2::resp_body_json(extraction_progress)
+    extraction_state <- extraction_progress$state
+  }
+
+
+  }
+
+
+wait_for_extraction <- function(reference_id,
+                                interactive            = TRUE,
+                                dev                    = FALSE,
+                                initial_interval       = 5,    # seconds
+                                max_interval           = 60,   # seconds
+                                backoff                = 1.5,
+                                max_wait               = 65 * 60,
+                                max_consecutive_errors = 5,
+                                verbose                = FALSE,
+                                ...) {
+  start    <- Sys.time()
+  interval <- initial_interval
+  attempts <- 0L
+  errors   <- 0L
+
+  repeat {
+    attempts <- attempts + 1L
+    res      <- .check_extraction_once(reference_id, ...)
+    elapsed  <- as.numeric(difftime(Sys.time(), start, units = "secs"))
+
+    finish <- function(state, detail = res$detail) {
+      data.frame(reference_id = reference_id, state = state,
+                 http_status = res$http_status, detail = detail,
+                 attempts = attempts, elapsed_secs = round(elapsed))
+    }
+
+    # Final answers from the API.
+    if (res$state %in% c("succeeded", "failed")) return(finish(res$state))
+
+    # Problems with the request itself.
+    if (res$state %in% c("request_error", "unexpected")) {
+      if (!res$transient) return(finish("request_error"))
+      errors <- errors + 1L
+      if (errors >= max_consecutive_errors) {
+        return(finish("request_error",
+                      paste0("Gave up after ", errors, " consecutive errors: ", res$detail)))
+      }
+    } else {
+      errors <- 0L   # "running": reset the error counter
+    }
+
+    # Client-side safety cap.
+    if (elapsed >= max_wait) {
+      return(finish("timeout", "Client stopped waiting; last state was not final."))
+    }
+
+    # Wait: backoff + jitter, never shorter than a server Retry-After.
+    delay <- interval * stats::runif(1, 0.8, 1.2)
+    if (!is.na(res$retry_after)) delay <- max(delay, res$retry_after)
+    delay <- min(delay, max_wait - elapsed + 1)
+
+    if (verbose) {
+      message(sprintf("[%s] Reference %s: %s (check %d, %.0fs elapsed); next check in %.0fs",
+                      format(Sys.time(), "%H:%M:%S"), reference_id, res$state,
+                      attempts, elapsed, delay))
+    }
+
+    Sys.sleep(delay)
+    interval <- min(interval * backoff, max_interval)
+  }
 }
+
+
 
 
 #' Set file information
