@@ -234,6 +234,110 @@ upload_file_to_reference <- function(reference_id, file_path, is_508 = FALSE, de
   return(file_info)
 }
 
+###################
+
+extract_data_package_metadata <- function(reference_id,
+                                          nps_internal = TRUE,
+                                          dev = FALSE,
+                                          interactive = TRUE,
+                                          verbose = FALSE) {
+  # Validate arguments
+  .validate_ref_id(ref_id = reference_id, multiple_ok = FALSE)
+
+  # Set values
+  nps_internal <- TRUE
+
+  # Verify that we're modifying the right reference
+  if (interactive) {
+    .user_validate_ref_title(ref_id = reference_id,
+                             is_secure = nps_internal,
+                             is_dev = dev,
+                             verbose = verbose)
+  }
+
+  # Verify that the reference_id is a data package:
+  basic_info <- search_references_by_id_basic(reference_ids = treference_id,
+                                              nps_internal = internal,
+                                              dev = dev,
+                                              verbose = verbose)
+  if(basic_info$referenceType != "Data Package") {
+    cli::cli_warn(("!" = paste0("Metadata extraction can only be performed ",
+                                "on references of type \"data package\".")))
+    return(invisible(null))
+  }
+
+  # returns a tibble; tibble is empty if there are no files
+  resources <- get_file_info(refernce_id = reference_id,
+                              nps_internal = nps_internal,
+                              dev = dev,
+                              verbose = verbose)
+
+  #test for no files
+  if (nrow(resources)*ncol(resources)) {
+    cli::cli_warn(("!" = paste0("There are no files associated with this ",
+                                 "reference. Upload at least one .csv data ",
+                                 "file and exactly one EML metadata file",
+                                 "ending in *_metadata.xml")))
+    return(invisble(NULL))
+  }
+
+  # test for file types other than .csv or .xml
+  bad_file_type <- resources$extension[!grepl("xml", resources$extension) &
+                                         !grepl("csv", resources$extension)]
+  if (length(bad_file_type) > 0) {
+    cli::cli_warn(("!" = paste0("The reference must have only one or more ",
+                                ".csv data files and exactly one file ending ",
+                                "in .xml. The metadata file name must end in ",
+                                "\"_metadata.xml\".")))
+    retun(invisible(NULL))
+  }
+
+  # test for no or multiple .xml files
+  extension_xml <- grepl("xml", resources$extension)
+  if (sum(extension_xml) != 1) {
+    cli::cli_warn(("!" = paste0("The reference must have only one or more ",
+                                ".csv data files and exactly one file ending ",
+                                "in .xml. The metadata file name must end in ",
+                                "\"_metadata.xml\".")))
+    retun(invisible(NULL))
+  }
+  # test for no or multiple _metadata.xml files
+  meta_file <- grepl("_metadata.xml", resources$fileName)
+  if (sum(meta_file != 1)) {
+    cli::cli_warn(("!" = paste0("The reference must have only one or more ",
+                                ".csv data files and exactly one file ending ",
+                                "in .xml. The metadata file name must end in ",
+                                "\"_metadata.xml\".")))
+    return(invisible(NULL))
+  }
+
+  # test for no .csv files
+  extension_csv <- grepl("csv", resources$extension)
+  if (sum(extension_csv) < 1) {
+    cli::cli_warn(("!" = paste0("The reference must have only one or more ",
+                                ".csv data files and exactly one file ending ",
+                                "in .xml. The metadata file name must end in ",
+                                "\"_metadata.xml\".")))
+    cli::cli_warn("!" )
+  }
+  #get resource id for metadata file:
+  resource_id <- resources$resourceId[grepl("xml", resources$extension)]
+
+  request_body <- list(fileId = resource_id)
+
+  new_ref <- .datastore_request(is_secure = nps_internal,
+                                is_dev = dev,
+                                verbose = verbose) |>
+    httr2::req_url_path_append("Reference", reference_id, "MetadataExtraction") |>
+    httr2::req_body_json(request_body,
+                         type = "application/json") |>
+    httr2::req_perform()
+
+
+  new_ref <- httr2::resp_body_json(new_ref)
+
+}
+
 
 #' Set file information
 #'
