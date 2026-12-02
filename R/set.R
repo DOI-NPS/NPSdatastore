@@ -102,7 +102,15 @@ create_draft_reference <- function(title, reference_type_code, date_published, d
 #'                                    chunk_size_mb = 1)
 #' }
 #'
-upload_file_to_reference <- function(reference_id, file_path, is_508 = FALSE, description, dev = TRUE, interactive = TRUE, chunk_size_mb = 1, retry = 1, verbose = FALSE) {
+upload_file_to_reference <- function(reference_id,
+                                     file_path,
+                                     is_508 = FALSE,
+                                     description,
+                                     dev = TRUE,
+                                     interactive = TRUE,
+                                     chunk_size_mb = 1,
+                                     retry = 1,
+                                     verbose = FALSE) {
 
   # Validate arguments
   .validate_ref_id(ref_id = reference_id, multiple_ok = FALSE)
@@ -261,7 +269,7 @@ extract_data_package_metadata <- function(reference_id,
                                               dev = dev,
                                               verbose = verbose)
   if(basic_info$referenceType != "Data Package") {
-    cli::cli_warn(("!" = paste0("Metadata extraction can only be performed ",
+    cli::cli_warn(c("!" = paste0("Metadata extraction can only be performed ",
                                 "on references of type \"data package\".")))
     return(invisible(null))
   }
@@ -274,7 +282,7 @@ extract_data_package_metadata <- function(reference_id,
 
   #test for no files
   if (nrow(resources)*ncol(resources)) {
-    cli::cli_warn(("!" = paste0("There are no files associated with this ",
+    cli::cli_warn(c("!" = paste0("There are no files associated with this ",
                                  "reference. Upload at least one .csv data ",
                                  "file and exactly one EML metadata file",
                                  "ending in *_metadata.xml")))
@@ -285,7 +293,7 @@ extract_data_package_metadata <- function(reference_id,
   bad_file_type <- resources$extension[!grepl("xml", resources$extension) &
                                          !grepl("csv", resources$extension)]
   if (length(bad_file_type) > 0) {
-    cli::cli_warn(("!" = paste0("The reference must have only one or more ",
+    cli::cli_warn(c("!" = paste0("The reference must have only one or more ",
                                 ".csv data files and exactly one file ending ",
                                 "in .xml. The metadata file name must end in ",
                                 "\"_metadata.xml\".")))
@@ -295,7 +303,7 @@ extract_data_package_metadata <- function(reference_id,
   # test for no or multiple .xml files
   extension_xml <- grepl("xml", resources$extension)
   if (sum(extension_xml) != 1) {
-    cli::cli_warn(("!" = paste0("The reference must have only one or more ",
+    cli::cli_warn(c("!" = paste0("The reference must have only one or more ",
                                 ".csv data files and exactly one file ending ",
                                 "in .xml. The metadata file name must end in ",
                                 "\"_metadata.xml\".")))
@@ -304,7 +312,7 @@ extract_data_package_metadata <- function(reference_id,
   # test for no or multiple _metadata.xml files
   meta_file <- grepl("_metadata.xml", resources$fileName)
   if (sum(meta_file != 1)) {
-    cli::cli_warn(("!" = paste0("The reference must have only one or more ",
+    cli::cli_warn(c("!" = paste0("The reference must have only one or more ",
                                 ".csv data files and exactly one file ending ",
                                 "in .xml. The metadata file name must end in ",
                                 "\"_metadata.xml\".")))
@@ -314,15 +322,17 @@ extract_data_package_metadata <- function(reference_id,
   # test for no .csv files
   extension_csv <- grepl("csv", resources$extension)
   if (sum(extension_csv) < 1) {
-    cli::cli_warn(("!" = paste0("The reference must have only one or more ",
+    cli::cli_warn(c("!" = paste0("The reference must have only one or more ",
                                 ".csv data files and exactly one file ending ",
                                 "in .xml. The metadata file name must end in ",
                                 "\"_metadata.xml\".")))
-    cli::cli_warn("!" )
+    return(invisible(NULL))
   }
   #get resource id for metadata file:
   resource_id <- resources$resourceId[grepl("xml", resources$extension)]
 
+
+  # permform metadata extraction:
   request_body <- list(fileId = resource_id)
 
   extraction <- .datastore_request(is_secure = nps_internal,
@@ -333,36 +343,79 @@ extract_data_package_metadata <- function(reference_id,
                          type = "application/json") |>
     httr2::req_perform()
 
-
   extraction_result <- httr2::resp_body_json(extraction)
+
+  ref_url <- NULL
+  if (dev == TRUE) {
+    ref_url <- paste0("https://irma.nps.gov/DataStore/Reference/Profile/",
+                      reference_id)
+  } else {
+     ref_url <- paste0("https://irma.nps.gov/DataStore/Reference/Profile/",
+                       reference_id)
+  }
   if (extraction_result != 200) {
-    cli::cli_warn(("!" = paste0("Metadata extraction failed. Please check ",
-                                "that you have permissions to access to the ",
-                                "DataStore reference, are connected to the ",
-                                "VPN or on an NPS network, that you have ",
-                                "uploaded the correct file types and that ",
-                                "your metadata is EML schema-valid.")))
+    cli::cli_warn(c("!" = paste0("Metadata extraction request failed. Please ",
+                                "check that you have permissions to access ",
+                                "the DataStore reference and are connected to ",
+                                "the VPN or on an NPS network.")))
     return(invisible(NULL))
   } else {
 
   }
-  extraction_state <- "running"
-  while (extraction_state == "running") {
-    extraction_progress <- .datastore_request(is_secure = nps_internal,
-                                              is_dev = dev,
-                                              verbose = verbose) |>
+  if (extraction_result$state == "failed") {
+    cli::cli_warn(c("!" = paste0("Metadata extraction failed. Make sure ",
+                                 "your metadata is schema valid and ",
+                                 "contains all the required components for ",
+                                 "extraction on DataStore. Consider running ",
+                                 "{.fn DPchecker::run_congruence_checks}.")))
+    cli::cli_inform(c("!" = sapply(extraction_progress$messages, `[[`, "text")))
+    return(invisible(NULL))
+  } else if (extraction_result$state == "succeeded") {
+
+    cli::cli_inform(c("." = paste0("Metadata extraction succeeded. Verify ",
+                                   "your results on DataStore by visiting: ",
+                                   "{.url {ref_url}}")))
+    return(invisible(NULL))
+  } else if (extraction_result$state == "running") {
+    wait_for_extraction()
+  }
+
+
+}
+
+#' Check the status of metadata extraction
+#'
+#' Checks the status of metadata extraction for the reference type "Data Package" on DataStore. This check is performed only once and returns one the value of "state" from the API request. This value may be "succeeded", "running", or "failed".
+#'
+#' @param reference_id Integer. The typically 7-digit DataStore reference ID for a specific reference.
+#' @param nps_internal Logical. Is the reference set or internal or restricted (or in draft status)? If so, nps_internal should be set to TRUE (and you must be on the VPN or on an NPS network). Defaults to TRUE.
+#' @param dev Logical. Defaults to FALSE. Target the development or production server?
+#' @param verbose Logical. Defaults to FALSE. Set to true only for API degubbing as verbose responses can be quite verbose.
+#'
+#' @returns extract_status. A character string; one of "succeeded", "running", or "failed".
+#' @export
+#'
+#' @examples
+#' \dontrun{
+#' check_dp_metadata_extraction(reference_id = 1234567)
+#' }
+check_dp_metadata_extraction <- function(reference_id,
+                                   nps_internal = TRUE,
+                                   dev = FALSE,
+                                   verbose = FALSE) {
+  resp <- tryCatch(
+    .datastore_request(is_secure = nps_internal,
+                       is_dev = dev,
+                       verbose = verbose,
+                       suppress_errors = TRUE) |>
       httr2::req_url_path_append("Reference",
                                  reference_id,
                                  "MetadataExtraction") |>
-      httr2::req_perform()
-
-    extraction_progress <- httr2::resp_body_json(extraction_progress)
-    extraction_state <- extraction_progress$state
-  }
-
-
-  }
-
+      httr2::req_perform(),
+    error = function(e) e
+  )
+  extract_status <- httr2::resp_body_json(resp)$state
+}
 
 wait_for_extraction <- function(reference_id,
                                 interactive            = TRUE,
@@ -381,7 +434,7 @@ wait_for_extraction <- function(reference_id,
 
   repeat {
     attempts <- attempts + 1L
-    res      <- .check_extraction_once(reference_id, ...)
+    res      <- check_extraction_once(reference_id, ...)
     elapsed  <- as.numeric(difftime(Sys.time(), start, units = "secs"))
 
     finish <- function(state, detail = res$detail) {
@@ -399,7 +452,10 @@ wait_for_extraction <- function(reference_id,
       errors <- errors + 1L
       if (errors >= max_consecutive_errors) {
         return(finish("request_error",
-                      paste0("Gave up after ", errors, " consecutive errors: ", res$detail)))
+                      paste0("Gave up after ",
+                             errors,
+                             " consecutive errors: ",
+                             res$detail)))
       }
     } else {
       errors <- 0L   # "running": reset the error counter
@@ -407,7 +463,8 @@ wait_for_extraction <- function(reference_id,
 
     # Client-side safety cap.
     if (elapsed >= max_wait) {
-      return(finish("timeout", "Client stopped waiting; last state was not final."))
+      return(finish("timeout",
+                    "Client stopped waiting; last state was not final."))
     }
 
     # Wait: backoff + jitter, never shorter than a server Retry-After.
@@ -416,7 +473,8 @@ wait_for_extraction <- function(reference_id,
     delay <- min(delay, max_wait - elapsed + 1)
 
     if (verbose) {
-      message(sprintf("[%s] Reference %s: %s (check %d, %.0fs elapsed); next check in %.0fs",
+      message(
+        sprintf("[%s] Reference %s: %s (check %d, %.0fs elapsed); next check in %.0fs",
                       format(Sys.time(), "%H:%M:%S"), reference_id, res$state,
                       attempts, elapsed, delay))
     }
