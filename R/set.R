@@ -245,10 +245,14 @@ upload_file_to_reference <- function(reference_id,
 ###################
 
 extract_data_package_metadata <- function(reference_id,
-                                          nps_internal = TRUE,
-                                          dev = FALSE,
-                                          interactive = TRUE,
-                                          verbose = FALSE) {
+                                          nps_internal     = TRUE,
+                                          dev              = FALSE,
+                                          interactive      = TRUE,
+                                          verbose          = FALSE,
+                                          initial_interval = 5,    # seconds
+                                          max_interval     = 60,   # seconds
+                                          backoff          = 1.5,
+                                          max_wait         = 65 * 60) {
   # Validate arguments
   .validate_ref_id(ref_id = reference_id, multiple_ok = FALSE)
 
@@ -377,10 +381,15 @@ extract_data_package_metadata <- function(reference_id,
                                    "{.url {ref_url}}")))
     return(invisible(NULL))
   } else if (extraction_result$state == "running") {
-    wait_for_extraction()
+    wait_for_extraction(reference_id     = reference_id,
+                         dev              = dev,
+                         nps_internal     = nps_internal,
+                         initial_interval = initial_interval,    # seconds
+                         max_interval     = max_interval,   # seconds
+                         backoff          = backoff,
+                         max_wait         = max_wait,
+                         verbose          = FALSE)
   }
-
-
 }
 
 #' Check the status of metadata extraction
