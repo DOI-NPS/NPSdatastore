@@ -385,14 +385,14 @@ extract_data_package_metadata <- function(reference_id,
 
 #' Check the status of metadata extraction
 #'
-#' Checks the status of metadata extraction for the reference type "Data Package" on DataStore. This check is performed only once and returns one the value of "state" from the API request. This value may be "succeeded", "running", or "failed".
+#' Checks the status of metadata extraction for the reference type "Data Package" on DataStore. This check is performed only once and returns one the value of "state" from the API request. This value may be "succeeded", "running", "failed", "request_error" or "unexpected". A request error likely means access was denied (try turning on the VPN; make sure you are targetting the correct server - dev vs prod). "Unexpected" means the resource likely doesn't exist (check the reference id).
 #'
 #' @param reference_id Integer. The typically 7-digit DataStore reference ID for a specific reference.
 #' @param nps_internal Logical. Is the reference set or internal or restricted (or in draft status)? If so, nps_internal should be set to TRUE (and you must be on the VPN or on an NPS network). Defaults to TRUE.
 #' @param dev Logical. Defaults to FALSE. Target the development or production server?
 #' @param verbose Logical. Defaults to FALSE. Set to true only for API degubbing as verbose responses can be quite verbose.
 #'
-#' @returns extract_status. A character string; one of "succeeded", "running", or "failed".
+#' @returns extract_status. A character string; one of "succeeded", "running", "failed", or "request_error" or "unexpected".
 #' @export
 #'
 #' @examples
@@ -400,82 +400,170 @@ extract_data_package_metadata <- function(reference_id,
 #' check_dp_metadata_extraction(reference_id = 1234567)
 #' }
 check_dp_metadata_extraction <- function(reference_id,
-                                   nps_internal = TRUE,
-                                   dev = FALSE,
-                                   verbose = FALSE) {
-  resp <- tryCatch(
-    .datastore_request(is_secure = nps_internal,
-                       is_dev = dev,
-                       verbose = verbose,
-                       suppress_errors = TRUE) |>
-      httr2::req_url_path_append("Reference",
-                                 reference_id,
+                                         nps_internal = TRUE,
+                                         dev = FALSE,
+                                         verbose = FALSE) {
+  # Validate arguments
+  .validate_ref_id(ref_id = reference_id, multiple_ok = FALSE)
+
+  # Verify that the reference_id is a data package:
+  basic_info <- search_references_by_id_basic(reference_ids = treference_id,
+                                              nps_internal = internal,
+                                              dev = dev,
+                                              verbose = verbose)
+  if(basic_info$referenceType != "Data Package") {
+    cli::cli_warn(c("!" = paste0("Metadata extraction can only be performed ",
+                                 "on references of type \"data package\".")))
+    return(invisible("unexpected"))
+  }
+
+  tryCatch({
+    resp <- .datastore_request(is_secure = nps_internal,
+                               is_dev = dev,
+                               verbose = verbose,
+                               suppress_errors = TRUE) |>
+      httr2::req_url_path_append("Reference", reference_id,
                                  "MetadataExtraction") |>
-      httr2::req_perform(),
-    error = function(e) e
-  )
-  extract_status <- httr2::resp_body_json(resp)$state
+      httr2::req_perform()
+
+    state <- httr2::resp_body_json(resp)$state
+    if (is.null(state)) "unexpected" else state
+  },
+  error = function(e) {
+    if (verbose) message("Metadata extraction check failed: ", conditionMessage(e))
+    "request_error"
+  })
 }
 
+#' Wait for a data package metadata extraction to finish
+#'
+#' Repeatedly checks the status of a data package metadata extraction job and
+#' blocks until the job reaches a final state or the maximum wait time is
+#' exceeded. Checks are spaced using exponential backoff with random jitter, so
+#' the interval between checks grows after each attempt up to a ceiling.
+#'
+#' The function first confirms that `reference_id` refers to a reference of type
+#' "Data Package". Metadata extraction is only available for that type, so any
+#' other type produces a warning and the function returns without polling.
+#'
+#' Each wait is the current interval multiplied by a random factor between 0.8
+#' and 1.2 (jitter). It is also capped so that the function does not sleep
+#' much past `max_wait`. The current interval is then multiplied by `backoff`,
+#' up to `max_interval`.
+#'
+#' @param reference_id Character or numeric. The DataStore reference ID of a
+#'   single data package. Exactly one ID is allowed; vectors of length greater
+#'   than one produce an error.
+#' @param dev Logical. If `TRUE`, query the development (non-production)
+#'   version of the DataStore services. Defaults to `FALSE`.
+#' @param nps_internal Logical. If `TRUE`, use the NPS-internal services, which
+#'   require access to the NPS network. If `FALSE`, use the public services.
+#'   Defaults to `TRUE`.
+#' @param initial_interval Numeric. Seconds to wait before the second status
+#'   check. Defaults to `5`.
+#' @param max_interval Numeric. Upper limit, in seconds, on the interval between
+#'   status checks after backoff is applied. Defaults to `60`.
+#' @param backoff Numeric. Multiplier applied to the interval after each check.
+#'   Use `1` for a constant interval. Defaults to `1.5`.
+#' @param max_wait Numeric. Maximum total time, in seconds, to keep checking
+#'   before giving up and returning a `"timeout"` state. Defaults to `65 * 60`
+#'   (65 minutes).
+#' @param verbose Logical. If `TRUE`, print a message after each check showing
+#'   the time, reference ID, current state, number of checks, elapsed time, and
+#'   delay before the next check. Also passed to the underlying status and
+#'   lookup functions. Defaults to `FALSE`.
+#'
+#' @returns A one-row data frame with the following columns:
+#'   \describe{
+#'     \item{reference_id}{The reference ID that was checked.}
+#'     \item{state}{The final state. One of `"succeeded"`, `"failed"`,
+#'       `"request_error"`, `"unexpected"`, or `"timeout"`. `"timeout"` means
+#'       `max_wait` elapsed before the extraction reached a final state.}
+#'     \item{attempts}{The number of status checks made.}
+#'     \item{elapsed_secs}{Total elapsed time in seconds, rounded to the
+#'       nearest second.}
+#'   }
+#'   If `reference_id` is not a data package, a warning is issued and the
+#'   function returns early without polling (see the notes on the code below).
+#'
+#' @seealso [check_dp_metadata_extraction()] for a single status check, and
+#'   [search_references_by_id_basic()] for the reference type lookup.
+#'
+#' @export
+#'
+#' @examples
+#' \dontrun{
+#' # Wait for extraction on a data package, checking quietly
+#' result <- wait_for_extraction(reference_id = 1234567)
+#' result$state
+#'
+#' # Show progress, use the development services, and poll more often
+#' wait_for_extraction(
+#'   reference_id     = 1234567,
+#'   dev              = TRUE,
+#'   initial_interval = 2,
+#'   max_interval     = 30,
+#'   verbose          = TRUE
+#' )
+#'
+#' # Give up after 10 minutes
+#' wait_for_extraction(1234567, max_wait = 10 * 60)
+#' }
 wait_for_extraction <- function(reference_id,
-                                interactive            = TRUE,
-                                dev                    = FALSE,
-                                initial_interval       = 5,    # seconds
-                                max_interval           = 60,   # seconds
-                                backoff                = 1.5,
-                                max_wait               = 65 * 60,
-                                max_consecutive_errors = 5,
-                                verbose                = FALSE,
-                                ...) {
+                                dev              = FALSE,
+                                nps_internal     = TRUE,
+                                initial_interval = 5,    # seconds
+                                max_interval     = 60,   # seconds
+                                backoff          = 1.5,
+                                max_wait         = 65 * 60,
+                                verbose          = FALSE) {
+  # Validate arguments
+  .validate_ref_id(ref_id = reference_id, multiple_ok = FALSE)
+
+
+
   start    <- Sys.time()
   interval <- initial_interval
   attempts <- 0L
-  errors   <- 0L
+
+  finish <- function(state) {
+    data.frame(reference_id = reference_id,
+               state        = state,
+               attempts     = attempts,
+               elapsed_secs = round(as.numeric(difftime(Sys.time(), start, units = "secs"))))
+  }
+
+  #Verify that the reference_id is a data package:
+  basic_info <- search_references_by_id_basic(reference_ids = treference_id,
+                                                nps_internal = internal,
+                                                dev = dev,
+                                                verbose = verbose)
+  if(basic_info$referenceType != "Data Package") {
+    cli::cli_warn(c("!" = paste0("Metadata extraction can only be performed ",
+                                 "on references of type \"data package\".")))
+    return(invisible(state()))
+  }
 
   repeat {
     attempts <- attempts + 1L
-    res      <- check_extraction_once(reference_id, ...)
-    elapsed  <- as.numeric(difftime(Sys.time(), start, units = "secs"))
+    state <- check_dp_metadata_extraction(reference_id,
+                                          nps_internal = nps_internal,
+                                          dev          = dev,
+                                          verbose      = verbose)
 
-    finish <- function(state, detail = res$detail) {
-      data.frame(reference_id = reference_id, state = state,
-                 http_status = res$http_status, detail = detail,
-                 attempts = attempts, elapsed_secs = round(elapsed))
+    # Final states, including request problems: stop immediately
+    if (state %in% c("succeeded", "failed", "request_error", "unexpected")) {
+      return(finish(state))
     }
 
-    # Final answers from the API.
-    if (res$state %in% c("succeeded", "failed")) return(finish(res$state))
+    elapsed <- as.numeric(difftime(Sys.time(), start, units = "secs"))
+    if (elapsed >= max_wait) return(finish("timeout"))
 
-    # Problems with the request itself.
-    if (res$state %in% c("request_error", "unexpected")) {
-      if (!res$transient) return(finish("request_error"))
-      errors <- errors + 1L
-      if (errors >= max_consecutive_errors) {
-        return(finish("request_error",
-                      paste0("Gave up after ",
-                             errors,
-                             " consecutive errors: ",
-                             res$detail)))
-      }
-    } else {
-      errors <- 0L   # "running": reset the error counter
-    }
-
-    # Client-side safety cap.
-    if (elapsed >= max_wait) {
-      return(finish("timeout",
-                    "Client stopped waiting; last state was not final."))
-    }
-
-    # Wait: backoff + jitter, never shorter than a server Retry-After.
-    delay <- interval * stats::runif(1, 0.8, 1.2)
-    if (!is.na(res$retry_after)) delay <- max(delay, res$retry_after)
-    delay <- min(delay, max_wait - elapsed + 1)
+    delay <- min(interval * stats::runif(1, 0.8, 1.2), max_wait - elapsed + 1)
 
     if (verbose) {
-      message(
-        sprintf("[%s] Reference %s: %s (check %d, %.0fs elapsed); next check in %.0fs",
-                      format(Sys.time(), "%H:%M:%S"), reference_id, res$state,
+      message(sprintf("[%s] Reference %s: %s (check %d, %.0fs elapsed); next check in %.0fs",
+                      format(Sys.time(), "%H:%M:%S"), reference_id, state,
                       attempts, elapsed, delay))
     }
 
@@ -483,7 +571,6 @@ wait_for_extraction <- function(reference_id,
     interval <- min(interval * backoff, max_interval)
   }
 }
-
 
 
 
