@@ -244,6 +244,30 @@ upload_file_to_reference <- function(reference_id,
 
 ###################
 
+#' Use uploaded metadata file to populate a DataStore reference
+#'
+#' Currently, this function only works on data packages. The data package must have exactly one .xml file with a filename ending in _metadata.xml. It must have one or more .csv files. It can have no other file types or additional .xml files associated with it. If all of those are true, the function will attempt to use the metadata in the _metadata.xml file to populate the reference. Assuming the API call is successful, the function will continue to check the status of the metadata extraction until it exits the "running" state and is either successful or has failed. Checks are run at progressively longer intervals up until 60 minutes has reached. If a function has not exited the "running" status within 60 minutes, DataStore aborts the attempt and returns a failed status.
+#'
+#' To run this function, you must have internal access to DataStore, either via VPN or by being on an NPS network. The reference must be in draft status and you must be an editor on the reference to be able to access it.
+#'
+#' @param reference_id Integer. The typically 7-digit DataStore reference ID for a specific reference.
+#' @param nps_internal Logical. Is the reference set or internal or restricted (or in draft status)? If so, nps_internal should be set to TRUE (and you must be on the VPN or on an NPS network). Defaults to TRUE.
+#' @param dev Logical. Defaults to FALSE. Target the development or production server?
+#' @param verbose Logical. Defaults to FALSE. Set to true only for API debugging as verbose responses can be quite verbose.
+#' @param initial_interval Numeric. Seconds to wait before the second status
+#'   check. Defaults to `5`.
+#' @param max_interval Numeric. Upper limit, in seconds, on the interval between
+#'   status checks after backoff is applied. Defaults to `60`.
+#' @param backoff Numeric. Multiplier applied to the interval after each check.
+#'   Use `1` for a constant interval. Defaults to `1.5`.
+#' @param max_wait Numeric. Maximum total time, in seconds, to keep checking
+#'   before giving up and returning a `"timeout"` state. Defaults to `65 * 60`
+#'   (65 minutes).
+#'
+#' @returns
+#' @export
+#'
+#' @examples
 extract_data_package_metadata <- function(reference_id,
                                           nps_internal     = TRUE,
                                           dev              = FALSE,
@@ -399,7 +423,7 @@ extract_data_package_metadata <- function(reference_id,
 #' @param reference_id Integer. The typically 7-digit DataStore reference ID for a specific reference.
 #' @param nps_internal Logical. Is the reference set or internal or restricted (or in draft status)? If so, nps_internal should be set to TRUE (and you must be on the VPN or on an NPS network). Defaults to TRUE.
 #' @param dev Logical. Defaults to FALSE. Target the development or production server?
-#' @param verbose Logical. Defaults to FALSE. Set to true only for API degubbing as verbose responses can be quite verbose.
+#' @param verbose Logical. Defaults to FALSE. Set to true only for API debugging as verbose responses can be quite verbose.
 #'
 #' @returns extract_status. A character string; one of "succeeded", "running", "failed", or "request_error" or "unexpected".
 #' @export
