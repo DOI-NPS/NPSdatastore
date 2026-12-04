@@ -102,7 +102,15 @@ create_draft_reference <- function(title, reference_type_code, date_published, d
 #'                                    chunk_size_mb = 1)
 #' }
 #'
-upload_file_to_reference <- function(reference_id, file_path, is_508 = FALSE, description, dev = TRUE, interactive = TRUE, chunk_size_mb = 1, retry = 1, verbose = FALSE) {
+upload_file_to_reference <- function(reference_id,
+                                     file_path,
+                                     is_508 = FALSE,
+                                     description,
+                                     dev = TRUE,
+                                     interactive = TRUE,
+                                     chunk_size_mb = 1,
+                                     retry = 1,
+                                     verbose = FALSE) {
 
   # Validate arguments
   .validate_ref_id(ref_id = reference_id, multiple_ok = FALSE)
@@ -233,6 +241,370 @@ upload_file_to_reference <- function(reference_id, file_path, is_508 = FALSE, de
 
   return(file_info)
 }
+
+###################
+
+#' Use uploaded metadata file to populate a DataStore reference
+#'
+#' Currently, this function only works on data packages. The data package must have exactly one .xml file with a filename ending in _metadata.xml. It must have one or more .csv files. It can have no other file types or additional .xml files associated with it. If all of those are true, the function will attempt to use the metadata in the _metadata.xml file to populate the reference. Assuming the API call is successful, the function will continue to check the status of the metadata extraction until it exits the "running" state and is either successful or has failed. Checks are run at progressively longer intervals up until 60 minutes has reached. If a function has not exited the "running" status within 60 minutes, DataStore aborts the attempt and returns a failed status.
+#'
+#' To run this function, you must have internal access to DataStore, either via VPN or by being on an NPS network. The reference must be in draft status and you must be an editor on the reference to be able to access it.
+#'
+#' @param reference_id Integer. The typically 7-digit DataStore reference ID for a specific reference.
+#' @param nps_internal Logical. Is the reference set or internal or restricted (or in draft status)? If so, nps_internal should be set to TRUE (and you must be on the VPN or on an NPS network). Defaults to TRUE.
+#' @param dev Logical. Defaults to FALSE. Target the development or production server?
+#' @param verbose Logical. Defaults to FALSE. Set to true only for API debugging as verbose responses can be quite verbose.
+#' @param initial_interval Numeric. Seconds to wait before the second status
+#'   check. Defaults to `5`.
+#' @param max_interval Numeric. Upper limit, in seconds, on the interval between
+#'   status checks after backoff is applied. Defaults to `60`.
+#' @param backoff Numeric. Multiplier applied to the interval after each check.
+#'   Use `1` for a constant interval. Defaults to `1.5`.
+#' @param max_wait Numeric. Maximum total time, in seconds, to keep checking
+#'   before giving up and returning a `"timeout"` state. Defaults to `65 * 60`
+#'   (65 minutes).
+#'
+#' @returns
+#' @export
+#'
+#' @examples
+extract_data_package_metadata <- function(reference_id,
+                                          nps_internal     = TRUE,
+                                          dev              = FALSE,
+                                          interactive      = TRUE,
+                                          verbose          = FALSE,
+                                          initial_interval = 5,    # seconds
+                                          max_interval     = 60,   # seconds
+                                          backoff          = 1.5,
+                                          max_wait         = 65 * 60) {
+  # Validate arguments
+  .validate_ref_id(ref_id = reference_id, multiple_ok = FALSE)
+
+  # Set values
+  nps_internal <- TRUE
+
+  # Verify that we're modifying the right reference
+  if (interactive) {
+    .user_validate_ref_title(ref_id = reference_id,
+                             is_secure = nps_internal,
+                             is_dev = dev,
+                             verbose = verbose)
+  }
+
+  # Verify that the reference_id is a data package:
+  basic_info <- search_references_by_id_basic(reference_ids = reference_id,
+                                              nps_internal = nps_internal,
+                                              dev = dev,
+                                              verbose = verbose)
+  if(basic_info$referenceType != "Data Package") {
+    cli::cli_warn(c("!" = paste0("Metadata extraction can only be performed ",
+                                "on references of type \"data package\".")))
+    return(invisible(null))
+  }
+
+  # returns a tibble; tibble is empty if there are no files
+  resources <- get_file_info(reference_id = reference_id,
+                              nps_internal = nps_internal,
+                              dev = dev,
+                              verbose = verbose)
+
+  #test for no files
+  if (nrow(resources)*ncol(resources) < 1 ) {
+    cli::cli_warn(c("!" = paste0("There are no files associated with this ",
+                                 "reference. Upload at least one .csv data ",
+                                 "file and exactly one EML metadata file",
+                                 "ending in *_metadata.xml")))
+    return(invisible(NULL))
+  }
+
+  # test for file types other than .csv or .xml
+  bad_file_type <- resources$extension[!grepl("xml", resources$extension) &
+                                         !grepl("csv", resources$extension)]
+  if (length(bad_file_type) > 0) {
+    cli::cli_warn(c("!" = paste0("The reference must have only one or more ",
+                                ".csv data files and exactly one file ending ",
+                                "in .xml. The metadata file name must end in ",
+                                "\"_metadata.xml\".")))
+    retun(invisible(NULL))
+  }
+
+  # test for no or multiple .xml files
+  extension_xml <- grepl("xml", resources$extension)
+  if (sum(extension_xml) != 1) {
+    cli::cli_warn(c("!" = paste0("The reference must have only one or more ",
+                                ".csv data files and exactly one file ending ",
+                                "in .xml. The metadata file name must end in ",
+                                "\"_metadata.xml\".")))
+    retun(invisible(NULL))
+  }
+  # test for no or multiple _metadata.xml files
+  meta_file <- grepl("_metadata.xml", resources$fileName)
+  if (sum(meta_file) != 1) {
+    cli::cli_warn(c("!" = paste0("The reference must have only one or more ",
+                                ".csv data files and exactly one file ending ",
+                                "in .xml. The metadata file name must end in ",
+                                "\"_metadata.xml\".")))
+    return(invisible(NULL))
+  }
+
+  # test for no .csv files
+  extension_csv <- grepl("csv", resources$extension)
+  if (sum(extension_csv) < 1) {
+    cli::cli_warn(c("!" = paste0("The reference must have only one or more ",
+                                ".csv data files and exactly one file ending ",
+                                "in .xml. The metadata file name must end in ",
+                                "\"_metadata.xml\".")))
+    return(invisible(NULL))
+  }
+  #get resource id for metadata file:
+  resource_id <- resources$resourceId[grepl("xml", resources$extension)]
+
+
+  # perform metadata extraction:
+  request_body <- list(fileId = resource_id)
+
+  extraction <- .datastore_request(is_secure = nps_internal,
+                                is_dev = dev,
+                                verbose = verbose) |>
+    httr2::req_url_path_append("Reference", reference_id, "MetadataExtraction") |>
+    httr2::req_body_json(request_body,
+                         type = "application/json") |>
+    httr2::req_perform()
+
+  extraction_result <- httr2::resp_body_json(extraction)
+
+  ref_url <- NULL
+  if (dev == TRUE) {
+    ref_url <- paste0("https://irma.nps.gov/DataStore/Reference/Profile/",
+                      reference_id)
+  } else {
+     ref_url <- paste0("https://irma.nps.gov/DataStore/Reference/Profile/",
+                       reference_id)
+  }
+  if (httr2::resp_status(extraction) != 202) {
+    cli::cli_warn(c("!" = paste0("Metadata extraction request failed. Please ",
+                                "check that you have permissions to access ",
+                                "the DataStore reference and are connected to ",
+                                "the VPN or on an NPS network.")))
+    return(invisible(NULL))
+  } else {
+
+  }
+  if (extraction_result$state == "failed") {
+    cli::cli_warn(c("!" = paste0("Metadata extraction failed. Make sure ",
+                                 "your metadata is schema valid and ",
+                                 "contains all the required components for ",
+                                 "extraction on DataStore. Consider running ",
+                                 "{.fn DPchecker::run_congruence_checks}.")))
+    cli::cli_inform(c("!" = sapply(extraction_progress$messages, `[[`, "text")))
+    return(invisible(NULL))
+  } else if (extraction_result$state == "succeeded") {
+
+    cli::cli_inform(c("." = paste0("Metadata extraction succeeded. Verify ",
+                                   "your results on DataStore by visiting: ",
+                                   "{.url {ref_url}}")))
+    return(invisible(NULL))
+  } else if (extraction_result$state == "running") {
+    wait_for_extraction(reference_id      = reference_id,
+                         dev              = dev,
+                         nps_internal     = nps_internal,
+                         initial_interval = initial_interval,    # seconds
+                         max_interval     = max_interval,   # seconds
+                         backoff          = backoff,
+                         max_wait         = max_wait,
+                         verbose          = verbose)
+  }
+}
+
+#' Check the status of metadata extraction
+#'
+#' Checks the status of metadata extraction for the reference type "Data Package" on DataStore. This check is performed only once and returns one the value of "state" from the API request. This value may be "succeeded", "running", "failed", "request_error" or "unexpected". A request error likely means access was denied (try turning on the VPN; make sure you are targetting the correct server - dev vs prod). "Unexpected" means the resource likely doesn't exist (check the reference id).
+#'
+#' @param reference_id Integer. The typically 7-digit DataStore reference ID for a specific reference.
+#' @param nps_internal Logical. Is the reference set or internal or restricted (or in draft status)? If so, nps_internal should be set to TRUE (and you must be on the VPN or on an NPS network). Defaults to TRUE.
+#' @param dev Logical. Defaults to FALSE. Target the development or production server?
+#' @param verbose Logical. Defaults to FALSE. Set to true only for API debugging as verbose responses can be quite verbose.
+#'
+#' @returns extract_status. A character string; one of "succeeded", "running", "failed", or "request_error" or "unexpected".
+#' @export
+#'
+#' @examples
+#' \dontrun{
+#' check_dp_metadata_extraction(reference_id = 1234567)
+#' }
+check_dp_metadata_extraction <- function(reference_id,
+                                         nps_internal = TRUE,
+                                         dev = FALSE,
+                                         verbose = FALSE) {
+  # Validate arguments
+  .validate_ref_id(ref_id = reference_id, multiple_ok = FALSE)
+
+  # Verify that the reference_id is a data package:
+  basic_info <- search_references_by_id_basic(reference_ids = reference_id,
+                                              nps_internal = nps_internal,
+                                              dev = dev,
+                                              verbose = verbose)
+  if(basic_info$referenceType != "Data Package") {
+    cli::cli_warn(c("!" = paste0("Metadata extraction can only be performed ",
+                                 "on references of type \"data package\".")))
+    return(invisible("unexpected"))
+  }
+
+  tryCatch({
+    resp <- .datastore_request(is_secure = nps_internal,
+                               is_dev = dev,
+                               verbose = verbose,
+                               suppress_errors = TRUE) |>
+      httr2::req_url_path_append("Reference", reference_id,
+                                 "MetadataExtraction") |>
+      httr2::req_perform()
+
+    state <- httr2::resp_body_json(resp)$state
+    if (is.null(state)) "unexpected" else state
+  },
+  error = function(e) {
+    if (verbose) message("Metadata extraction check failed: ", conditionMessage(e))
+    "request_error"
+  })
+}
+
+#' Wait for a data package metadata extraction to finish
+#'
+#' Repeatedly checks the status of a data package metadata extraction job and
+#' blocks until the job reaches a final state or the maximum wait time is
+#' exceeded. Checks are spaced using exponential backoff with random jitter, so
+#' the interval between checks grows after each attempt up to a ceiling.
+#'
+#' The function first confirms that `reference_id` refers to a reference of type
+#' "Data Package". Metadata extraction is only available for that type, so any
+#' other type produces a warning and the function returns without polling.
+#'
+#' Each wait is the current interval multiplied by a random factor between 0.8
+#' and 1.2 (jitter). It is also capped so that the function does not sleep
+#' much past `max_wait`. The current interval is then multiplied by `backoff`,
+#' up to `max_interval`.
+#'
+#' @param reference_id Character or numeric. The DataStore reference ID of a
+#'   single data package. Exactly one ID is allowed; vectors of length greater
+#'   than one produce an error.
+#' @param dev Logical. If `TRUE`, query the development (non-production)
+#'   version of the DataStore services. Defaults to `FALSE`.
+#' @param nps_internal Logical. If `TRUE`, use the NPS-internal services, which
+#'   require access to the NPS network. If `FALSE`, use the public services.
+#'   Defaults to `TRUE`.
+#' @param initial_interval Numeric. Seconds to wait before the second status
+#'   check. Defaults to `5`.
+#' @param max_interval Numeric. Upper limit, in seconds, on the interval between
+#'   status checks after backoff is applied. Defaults to `60`.
+#' @param backoff Numeric. Multiplier applied to the interval after each check.
+#'   Use `1` for a constant interval. Defaults to `1.5`.
+#' @param max_wait Numeric. Maximum total time, in seconds, to keep checking
+#'   before giving up and returning a `"timeout"` state. Defaults to `65 * 60`
+#'   (65 minutes).
+#' @param verbose Logical. If `TRUE`, print a message after each check showing
+#'   the time, reference ID, current state, number of checks, elapsed time, and
+#'   delay before the next check. Also passed to the underlying status and
+#'   lookup functions. Defaults to `FALSE`.
+#'
+#' @returns A one-row data frame with the following columns:
+#'   \describe{
+#'     \item{reference_id}{The reference ID that was checked.}
+#'     \item{state}{The final state. One of `"succeeded"`, `"failed"`,
+#'       `"request_error"`, `"unexpected"`, or `"timeout"`. `"timeout"` means
+#'       `max_wait` elapsed before the extraction reached a final state.}
+#'     \item{attempts}{The number of status checks made.}
+#'     \item{elapsed_secs}{Total elapsed time in seconds, rounded to the
+#'       nearest second.}
+#'   }
+#'   If `reference_id` is not a data package, a warning is issued and the
+#'   function returns early without polling (see the notes on the code below).
+#'
+#' @seealso [check_dp_metadata_extraction()] for a single status check, and
+#'   [search_references_by_id_basic()] for the reference type lookup.
+#'
+#' @export
+#'
+#' @examples
+#' \dontrun{
+#' # Wait for extraction on a data package, checking quietly
+#' result <- wait_for_extraction(reference_id = 1234567)
+#' result$state
+#'
+#' # Show progress, use the development services, and poll more often
+#' wait_for_extraction(
+#'   reference_id     = 1234567,
+#'   dev              = TRUE,
+#'   initial_interval = 2,
+#'   max_interval     = 30,
+#'   verbose          = TRUE
+#' )
+#'
+#' # Give up after 10 minutes
+#' wait_for_extraction(1234567, max_wait = 10 * 60)
+#' }
+wait_for_extraction <- function(reference_id,
+                                dev              = FALSE,
+                                nps_internal     = TRUE,
+                                initial_interval = 5,    # seconds
+                                max_interval     = 60,   # seconds
+                                backoff          = 1.5,
+                                max_wait         = 65 * 60,
+                                verbose          = FALSE) {
+  # Validate arguments
+  .validate_ref_id(ref_id = reference_id, multiple_ok = FALSE)
+
+
+
+  start    <- Sys.time()
+  interval <- initial_interval
+  attempts <- 0L
+
+  finish <- function(state) {
+    data.frame(reference_id = reference_id,
+               state        = state,
+               attempts     = attempts,
+               elapsed_secs = round(as.numeric(difftime(Sys.time(), start, units = "secs"))))
+  }
+
+  #Verify that the reference_id is a data package:
+  basic_info <- search_references_by_id_basic(reference_ids   = reference_id,
+                                                nps_internal  = nps_internal,
+                                                dev           = dev,
+                                                verbose       = verbose)
+  if(basic_info$referenceType != "Data Package") {
+    cli::cli_warn(c("!" = paste0("Metadata extraction can only be performed ",
+                                 "on references of type \"data package\".")))
+    return(invisible(state()))
+  }
+
+  repeat {
+    attempts <- attempts + 1L
+    state <- check_dp_metadata_extraction(reference_id,
+                                          nps_internal = nps_internal,
+                                          dev          = dev,
+                                          verbose      = verbose)
+
+    # Final states, including request problems: stop immediately
+    if (state %in% c("succeeded", "failed", "request_error", "unexpected")) {
+      return(finish(state))
+    }
+
+    elapsed <- as.numeric(difftime(Sys.time(), start, units = "secs"))
+    if (elapsed >= max_wait) return(finish("timeout"))
+
+    delay <- min(interval * stats::runif(1, 0.8, 1.2), max_wait - elapsed + 1)
+
+    if (verbose) {
+      message(sprintf("[%s] Reference %s: %s (check %d, %.0fs elapsed); next check in %.0fs",
+                      format(Sys.time(), "%H:%M:%S"), reference_id, state,
+                      attempts, elapsed, delay))
+    }
+
+    Sys.sleep(delay)
+    interval <- min(interval * backoff, max_interval)
+  }
+}
+
 
 
 #' Set file information
