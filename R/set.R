@@ -268,8 +268,8 @@ extract_data_package_metadata <- function(reference_id,
   }
 
   # Verify that the reference_id is a data package:
-  basic_info <- search_references_by_id_basic(reference_ids = treference_id,
-                                              nps_internal = internal,
+  basic_info <- search_references_by_id_basic(reference_ids = reference_id,
+                                              nps_internal = nps_internal,
                                               dev = dev,
                                               verbose = verbose)
   if(basic_info$referenceType != "Data Package") {
@@ -279,18 +279,18 @@ extract_data_package_metadata <- function(reference_id,
   }
 
   # returns a tibble; tibble is empty if there are no files
-  resources <- get_file_info(refernce_id = reference_id,
+  resources <- get_file_info(reference_id = reference_id,
                               nps_internal = nps_internal,
                               dev = dev,
                               verbose = verbose)
 
   #test for no files
-  if (nrow(resources)*ncol(resources)) {
+  if (nrow(resources)*ncol(resources) < 1 ) {
     cli::cli_warn(c("!" = paste0("There are no files associated with this ",
                                  "reference. Upload at least one .csv data ",
                                  "file and exactly one EML metadata file",
                                  "ending in *_metadata.xml")))
-    return(invisble(NULL))
+    return(invisible(NULL))
   }
 
   # test for file types other than .csv or .xml
@@ -315,7 +315,7 @@ extract_data_package_metadata <- function(reference_id,
   }
   # test for no or multiple _metadata.xml files
   meta_file <- grepl("_metadata.xml", resources$fileName)
-  if (sum(meta_file != 1)) {
+  if (sum(meta_file) != 1) {
     cli::cli_warn(c("!" = paste0("The reference must have only one or more ",
                                 ".csv data files and exactly one file ending ",
                                 "in .xml. The metadata file name must end in ",
@@ -336,7 +336,7 @@ extract_data_package_metadata <- function(reference_id,
   resource_id <- resources$resourceId[grepl("xml", resources$extension)]
 
 
-  # permform metadata extraction:
+  # perform metadata extraction:
   request_body <- list(fileId = resource_id)
 
   extraction <- .datastore_request(is_secure = nps_internal,
@@ -357,7 +357,7 @@ extract_data_package_metadata <- function(reference_id,
      ref_url <- paste0("https://irma.nps.gov/DataStore/Reference/Profile/",
                        reference_id)
   }
-  if (extraction_result != 200) {
+  if (httr2::resp_status(extraction) != 202) {
     cli::cli_warn(c("!" = paste0("Metadata extraction request failed. Please ",
                                 "check that you have permissions to access ",
                                 "the DataStore reference and are connected to ",
@@ -381,14 +381,14 @@ extract_data_package_metadata <- function(reference_id,
                                    "{.url {ref_url}}")))
     return(invisible(NULL))
   } else if (extraction_result$state == "running") {
-    wait_for_extraction(reference_id     = reference_id,
+    wait_for_extraction(reference_id      = reference_id,
                          dev              = dev,
                          nps_internal     = nps_internal,
                          initial_interval = initial_interval,    # seconds
                          max_interval     = max_interval,   # seconds
                          backoff          = backoff,
                          max_wait         = max_wait,
-                         verbose          = FALSE)
+                         verbose          = verbose)
   }
 }
 
@@ -416,8 +416,8 @@ check_dp_metadata_extraction <- function(reference_id,
   .validate_ref_id(ref_id = reference_id, multiple_ok = FALSE)
 
   # Verify that the reference_id is a data package:
-  basic_info <- search_references_by_id_basic(reference_ids = treference_id,
-                                              nps_internal = internal,
+  basic_info <- search_references_by_id_basic(reference_ids = reference_id,
+                                              nps_internal = nps_internal,
                                               dev = dev,
                                               verbose = verbose)
   if(basic_info$referenceType != "Data Package") {
@@ -543,10 +543,10 @@ wait_for_extraction <- function(reference_id,
   }
 
   #Verify that the reference_id is a data package:
-  basic_info <- search_references_by_id_basic(reference_ids = treference_id,
-                                                nps_internal = internal,
-                                                dev = dev,
-                                                verbose = verbose)
+  basic_info <- search_references_by_id_basic(reference_ids   = reference_id,
+                                                nps_internal  = nps_internal,
+                                                dev           = dev,
+                                                verbose       = verbose)
   if(basic_info$referenceType != "Data Package") {
     cli::cli_warn(c("!" = paste0("Metadata extraction can only be performed ",
                                  "on references of type \"data package\".")))
