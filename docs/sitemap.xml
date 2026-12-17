@@ -14,6 +14,7 @@
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/add_producing_units.html</loc></url>
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/add_reference_editors.html</loc></url>
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/add_to_project.html</loc></url>
+<url><loc>https://doi-nps.github.io/NPSdatastore/reference/check_dp_metadata_extraction.html</loc></url>
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/create_draft_reference.html</loc></url>
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/delete_all_keywords.html</loc></url>
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/delete_inactive_ref.html</loc></url>
@@ -29,8 +30,10 @@
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/dot-validate_resp.html</loc></url>
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/dot-validate_truefalse.html</loc></url>
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/example_ref_ids.html</loc></url>
+<url><loc>https://doi-nps.github.io/NPSdatastore/reference/extract_data_package_metadata.html</loc></url>
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/get_all_nps_units.html</loc></url>
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/get_bibliography.html</loc></url>
+<url><loc>https://doi-nps.github.io/NPSdatastore/reference/get_bibliography_editable.html</loc></url>
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/get_by_for_nps.html</loc></url>
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/get_contact_types.html</loc></url>
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/get_date_precision.html</loc></url>
@@ -57,5 +60,6 @@
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/set_lifecycle_active.html</loc></url>
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/set_lifecycle_draft.html</loc></url>
 <url><loc>https://doi-nps.github.io/NPSdatastore/reference/upload_file_to_reference.html</loc></url>
+<url><loc>https://doi-nps.github.io/NPSdatastore/reference/wait_for_extraction.html</loc></url>
 </urlset>
 

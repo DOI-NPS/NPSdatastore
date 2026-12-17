@@ -11,6 +11,8 @@ reference:
   - starts_with("get_")
   - -get_lifecycle_info
   - -get_bibliography
+  - starts_with("check_")
+  - starts_with("wait_")
 - subtitle: Internal only
   contents:
   - get_lifecycle_info
@@ -25,6 +27,7 @@ reference:
   - starts_with("add_")
   - starts_with("set_")
   - starts_with("delete_")
+  - starts_with("extract_")
 - title: Examples
   contents:
   - starts_with("example_")
