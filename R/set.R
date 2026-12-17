@@ -245,7 +245,7 @@ upload_file_to_reference <- function(reference_id,
 
 #' Use uploaded metadata file to populate a DataStore reference
 #'
-#' Currently, this function only works on data packages. The data package must have exactly one .xml file with a filename ending in _metadata.xml. It must have one or more .csv files. It can have no other file types or additional .xml files associated with it. If all of those are true, the function will attempt to use the metadata in the _metadata.xml file to populate the reference. Assuming the API call is successful, the function will continue to check the status of the metadata extraction until it exits the "running" state and is either successful or has failed. Checks are run at progressively longer intervals up until 60 minutes has reached. If a function has not exited the "running" status within 60 minutes, DataStore aborts the attempt and returns a failed status.
+#' Currently, this function only works on data packages. The data package must have exactly one .xml file with a filename ending in _metadata.xml. It must have one or more .csv files. It can have no other file types or additional .xml files associated with it. If all of those are true, the function will attempt to use the metadata in the _metadata.xml file to populate the reference. Assuming the API call is successful, the function will continue to check the status of the metadata extraction until it exits the "running" state and is either successful or has failed. Checks are run at progressively longer intervals up until 60 minutes has been reached. If a function has not exited the "running" status within 60 minutes, DataStore aborts the attempt and returns a failed status.
 #'
 #' To run this function, you must have internal access to DataStore, either via VPN or by being on an NPS network. The reference must be in draft status and you must be an editor on the reference to be able to access it.
 #'
@@ -302,7 +302,7 @@ extract_data_package_metadata <- function(reference_id,
   if(basic_info$referenceType != "Data Package") {
     cli::cli_warn(c("!" = paste0("Metadata extraction can only be performed ",
                                 "on references of type \"data package\".")))
-    return(invisible(null))
+    return(invisible(NULL))
   }
 
   # returns a tibble; tibble is empty if there are no files
@@ -315,7 +315,7 @@ extract_data_package_metadata <- function(reference_id,
   if (nrow(resources)*ncol(resources) < 1 ) {
     cli::cli_warn(c("!" = paste0("There are no files associated with this ",
                                  "reference. Upload at least one .csv data ",
-                                 "file and exactly one EML metadata file",
+                                 "file and exactly one EML metadata file ",
                                  "ending in *_metadata.xml")))
     return(invisible(NULL))
   }
@@ -328,7 +328,7 @@ extract_data_package_metadata <- function(reference_id,
                                 ".csv data files and exactly one file ending ",
                                 "in .xml. The metadata file name must end in ",
                                 "\"_metadata.xml\".")))
-    retun(invisible(NULL))
+    return(invisible(NULL))
   }
 
   # test for no or multiple .xml files
@@ -338,7 +338,7 @@ extract_data_package_metadata <- function(reference_id,
                                 ".csv data files and exactly one file ending ",
                                 "in .xml. The metadata file name must end in ",
                                 "\"_metadata.xml\".")))
-    retun(invisible(NULL))
+    return(invisible(NULL))
   }
   # test for no or multiple _metadata.xml files
   meta_file <- grepl("_metadata.xml", resources$fileName)
@@ -401,7 +401,7 @@ extract_data_package_metadata <- function(reference_id,
                                  "contains all the required components for ",
                                  "extraction on DataStore. Consider running ",
                                  "{.fn DPchecker::run_congruence_checks}.")))
-    cli::cli_inform(c("!" = sapply(extraction_progress$messages, `[[`, "text")))
+    cli::cli_inform(c("!" = sapply(extraction_result$messages, `[[`, "text")))
     return(invisible(NULL))
   } else if (extraction_result$state == "succeeded") {
 
@@ -423,7 +423,7 @@ extract_data_package_metadata <- function(reference_id,
 
 #' Check the status of metadata extraction
 #'
-#' Checks the status of metadata extraction for the reference type "Data Package" on DataStore. This check is performed only once and returns one the value of "state" from the API request. This value may be "succeeded", "running", "failed", "request_error" or "unexpected". A request error likely means access was denied (try turning on the VPN; make sure you are targetting the correct server - dev vs prod). "Unexpected" means the resource likely doesn't exist (check the reference id).
+#' Checks the status of metadata extraction for the reference type "Data Package" on DataStore. This check is performed only once and returns the value of "state" from the API request. This value may be "succeeded", "running", "failed", "request_error" or "unexpected". A request error likely means access was denied (try turning on the VPN; make sure you are targetting the correct server - dev vs prod). "Unexpected" means the resource likely doesn't exist (check the reference id).
 #'
 #' @param reference_id Integer. The typically 7-digit DataStore reference ID for a specific reference.
 #' @param nps_internal Logical. Is the reference set or internal or restricted (or in draft status)? If so, nps_internal should be set to TRUE (and you must be on the VPN or on an NPS network). Defaults to TRUE.
@@ -580,7 +580,7 @@ wait_for_extraction <- function(reference_id,
   if(basic_info$referenceType != "Data Package") {
     cli::cli_warn(c("!" = paste0("Metadata extraction can only be performed ",
                                  "on references of type \"data package\".")))
-    return(invisible(state()))
+    return(invisible(finish("unexpected")))
   }
 
   repeat {
