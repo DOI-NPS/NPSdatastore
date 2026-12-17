@@ -24,7 +24,7 @@ check_dp_metadata_extraction(
 extract_status. A character string; one of "succeeded", "running", "failed", or "request_error" or "unexpected".
 }
 \description{
-Checks the status of metadata extraction for the reference type "Data Package" on DataStore. This check is performed only once and returns one the value of "state" from the API request. This value may be "succeeded", "running", "failed", "request_error" or "unexpected". A request error likely means access was denied (try turning on the VPN; make sure you are targetting the correct server - dev vs prod). "Unexpected" means the resource likely doesn't exist (check the reference id).
+Checks the status of metadata extraction for the reference type "Data Package" on DataStore. This check is performed only once and returns the value of "state" from the API request. This value may be "succeeded", "running", "failed", "request_error" or "unexpected". A request error likely means access was denied (try turning on the VPN; make sure you are targetting the correct server - dev vs prod). "Unexpected" means the resource likely doesn't exist (check the reference id).
 }
 \examples{
 \dontrun{
