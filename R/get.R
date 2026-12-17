@@ -263,6 +263,53 @@ get_file_info <- function(reference_id, file_id, nps_internal = FALSE, dev = FAL
 }
 
 
+#' Returns a reference bibliography
+#'
+#' `get_bibliography_editable` returns a reference bibliography in the same format as the PUT API endpoint for setting bibliographies. The results of the `get_bibliography_editable` function can be edited and submitted as the body of the API call in set `set_bibliography`. Responses can be formatted as either nested R lists or json.
+#'
+#' @inheritParams upload_file_to_reference
+#' @inheritParams search_references_by_id
+#' @param as_json Logical. Defaults to FALSE. If as_json is FALSE, get_bibliography_editable will return a nested R list. If as_json is TRUE, it will return json.
+#'
+#' @returns nested list (as_json = FALSE) or character string (as_json = TRUE).
+#' @export
+#'
+#' @examples
+#' \dontrun{
+#' bibliography <- get_bibliography_editable(reference_id = 652358)
+#' }
+#'
+get_bibliography_editable <- function(reference_id,
+                                      nps_internal = FALSE,
+                                      dev = FALSE,
+                                      verbose = FALSE,
+                                      as_json = FALSE) {
+
+  .validate_ref_id(reference_id)
+
+  bib <- .datastore_request(is_secure = nps_internal,
+                            is_dev = dev,
+                            verbose = verbose) |>
+    httr2::req_url_path_append("Reference",
+                               reference_id,
+                               "Bibliography",
+                               "Editable") |>
+    httr2::req_method("GET") |>
+    httr2::req_perform()
+
+  .validate_resp(bib)
+
+  if (!as_json) {
+    bib <- .tidy_bibliography(bib)
+  } else {
+    bib <- httr2::resp_body_string(bib)
+    bib <- jsonlite::prettify(bib)
+
+  }
+  return(bib)
+}
+
+
 #' Retrieve the bibliographic information from a DataStore reference
 #'
 #' @inheritParams upload_file_to_reference

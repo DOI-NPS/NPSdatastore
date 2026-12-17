@@ -144,10 +144,13 @@ get_legal_authority <- function(dev = FALSE, verbose = FALSE) {
   authority <- .datastore_request(is_secure= FALSE,
                                   is_dev = dev,
                                   verbose = verbose) |>
-    httr2::req_url_path_append("FixedList/AccessConstraints/LegalAuthority") |>
+    httr2::req_url_path_append("FixedList", "LegalAuthority") |>
     httr2::req_perform()
 
-  .validate_resp(authority)
+  .validate_resp(authority,
+                 nice_msg_400 = c("Could not retrieve the list of legal ",
+                                  "authorities. Verify that {.arg dev} is set ",
+                                  "correctly."))
 
   authority <- httr2::resp_body_json(authority)
 

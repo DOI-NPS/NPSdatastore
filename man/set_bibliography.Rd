@@ -15,7 +15,7 @@ set_bibliography(
 \arguments{
 \item{reference_id}{Numeric reference ID. You must have the appropriate permissions to edit this reference.}
 
-\item{bibliography}{A list representing a DataStore bibliography. It is recommended that you retrieve the current bibliography using \code{get_bibliography()} and then modify it as needed.}
+\item{bibliography}{A list representing a DataStore bibliography. It is recommended that you retrieve the current bibliography using \code{get_bibliography_editable()} and then modify it as needed.}
 
 \item{dev}{Logical. Defaults to TRUE because it's best to attempt to modify references on the development & testing version of DataStore first. When everything is working, change to \code{dev = FALSE} and run again to edit the real reference.}
 

@@ -31,7 +31,7 @@ Consider using the testing version of DataStore [https://irmadev.nps.gov/DataSto
 
 ## Setup
 
-```{r setup}
+```{r setup, eval = FALSE}
 library(NPSdatastore)
 ```
 
