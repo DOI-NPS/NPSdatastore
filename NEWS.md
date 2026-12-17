@@ -1,4 +1,10 @@
 # NPSdatastore (development version)
+
+# NPSdatastore 1.0.0 ("AWD is not 4x4")
+## 2026-12-17
+  * Updated version to 1.0.0
+  * Typos and bug fixes associated with review of PR #51
+  
 ## 2026-12-08
   * update `set_bibliography` to take the output from `get_bibliography_editable` as input. 
   * Add new function `get_bibliography_editable` to hit a new endpoint. This endpoint returns bibliographic information for a reference in the same format as it should/can be submitted to `set_bibliography` whereas `get_bibliography` returned information in a format that was not compatible with `set_bibliography`.
