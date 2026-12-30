@@ -1,4 +1,8 @@
 # NPSdatastore (development version)
+## 2026-12-30
+  * remove middle names/initials from aut, cre in DESCRIPTION for QCkit `create_datastore_code` compatibility.
+## 2026-12-23
+  * remove unnecessary QCkit from Remotes in DESCRIPTION
 
 # NPSdatastore 1.0.0 ("AWD is not 4x4")
 ## 2026-12-17
