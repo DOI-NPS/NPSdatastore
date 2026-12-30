@@ -45,6 +45,4 @@ LazyData: true
 VignetteBuilder: knitr
 URL: https://doi-nps.github.io/NPSdatastore/, https://github.com/doi-nps/NPSdatastore
 BugReports: https://github.com/doi-nps/NPSdatastore/issues
-Remotes: 
-    doi-nps/QCkit
 Config/roxygen2/version: 8.0.0
