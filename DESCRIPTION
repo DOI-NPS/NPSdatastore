@@ -1,12 +1,13 @@
 Package: NPSdatastore
+Type: Package
 Title: R Interface for the National Park Service DataStore API
 Version: 1.0.0
 Authors@R: c(
-    person(given = c("Robert", "L."), family = "Baker",
+    person(given = "Robert", family = "Baker",
            email = "robert_baker@nps.gov",
            role = c("aut", "cre"),
            comment = c(ORCID = "0000-0001-7591-5035")),
-    person(given = c("Sarah", "E."), family = "Wright",
+    person(given = "Sarah", family = "Wright",
            email = "sarah_wright@nps.gov", 
            role = "aut", 
            comment = c(ORCID = "0009-0004-5060-2189")),
